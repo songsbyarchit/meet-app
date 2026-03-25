@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm cache:*)",
+      "Bash(npx --yes create-next-app@14 /Users/archit/Projects/meet-app --typescript --tailwind --eslint --app --no-src-dir --import-alias \"@/*\")",
+      "Bash(npx:*)",
+      "Bash(sudo rm:*)",
+      "Bash(npm install:*)",
+      "Bash(npm list:*)",
+      "Bash(npm run:*)"
+    ]
+  }
+}
