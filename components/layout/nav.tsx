@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Users, Compass, BookMarked } from "lucide-react";
+import { Users, Compass, CalendarDays, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const links = [
-  { href: "/discover", label: "Discover", icon: Compass },
   { href: "/friends", label: "Friends", icon: Users },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/bucket-list", label: "List", icon: BookMarked },
+  { href: "/discover", label: "Discover", icon: Compass },
+  { href: "/plans", label: "Plans", icon: CalendarDays },
+  { href: "/bucket-list", label: "List", icon: Target },
 ];
 
 export function BottomNav() {

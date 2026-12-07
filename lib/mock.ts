@@ -3,7 +3,7 @@
  * Replace these imports with real Supabase/GCal calls when adding integrations.
  */
 
-import { UserProfile, Friend, FriendAvailability, BucketListMatch } from "@/types";
+import { UserProfile, Friend, FriendAvailability, BucketListMatch, Event } from "@/types";
 
 export const MOCK_USER: UserProfile = {
   id: "mock-user-1",
@@ -436,10 +436,169 @@ export function findBucketListMatches(
   );
 }
 
+// ─── Nudges ───────────────────────────────────────────────────────────────────
+
+/** Friends not seen in at least this many days get a nudge */
+export const NUDGE_THRESHOLD_DAYS = 14;
+
+/**
+ * Which event to suggest when nudging each friend.
+ * Chosen based on overlap between friend's bucket list and the event's tags.
+ */
+const NUDGE_EVENT_IDS: Record<string, string> = {
+  "mock-friend-8": "evt_001", // Aisha  → Rooftop Jazz   (jazz festival on her list)
+  "mock-friend-4": "evt_006", // Sofia  → Ceramics Night (wheel throwing on her list)
+  "mock-friend-7": "evt_002", // Marcus → Trail Run      (wants a 5K)
+  "mock-friend-3": "evt_003", // James  → Film Screening (outdoor films on his list)
+};
+
+/**
+ * What both users want to do — completes "You both want to ___".
+ * Derived from the intersection of the user's and friend's bucket lists.
+ */
+const NUDGE_SHARED_INTEREST: Record<string, string> = {
+  "mock-friend-8": "catch live jazz",
+  "mock-friend-4": "try wheel-throwing pottery",
+  "mock-friend-7": "run a 5K trail race",
+  "mock-friend-3": "watch a film outdoors",
+};
+
+/** Whether this friend appears free at the event time (mock). */
+const NUDGE_FRIEND_IS_FREE: Record<string, boolean> = {
+  "mock-friend-8": true,
+  "mock-friend-4": false, // calendar not connected
+  "mock-friend-7": true,
+  "mock-friend-3": true,
+};
+
+export interface Nudge {
+  friend: UserProfile;
+  daysSince: number;
+  event: Event;
+  sharedInterest: string;
+  friendIsFree: boolean;
+  eventDayLabel: string;
+}
+
+// ── Per-user last-met matrix ───────────────────────────────────────────────
+// Each row = how many days since that user last saw each other user.
+
+export const USER_LAST_MET_DAYS: Record<string, Record<string, number>> = {
+  "mock-user-1":  { "mock-friend-2": 3,  "mock-friend-3": 14, "mock-friend-4": 45, "mock-friend-6": 7,  "mock-friend-7": 21, "mock-friend-8": 60 },
+  "mock-friend-2":{ "mock-user-1":   3,  "mock-friend-3": 28, "mock-friend-4": 12, "mock-friend-6": 55, "mock-friend-7": 90, "mock-friend-8": 6  },
+  "mock-friend-3":{ "mock-user-1":   14, "mock-friend-2": 28, "mock-friend-4": 8,  "mock-friend-6": 33, "mock-friend-7": 17, "mock-friend-8": 70 },
+  "mock-friend-4":{ "mock-user-1":   45, "mock-friend-2": 12, "mock-friend-3": 8,  "mock-friend-6": 4,  "mock-friend-7": 62, "mock-friend-8": 19 },
+  "mock-friend-6":{ "mock-user-1":   7,  "mock-friend-2": 55, "mock-friend-3": 33, "mock-friend-4": 4,  "mock-friend-7": 14, "mock-friend-8": 44 },
+  "mock-friend-7":{ "mock-user-1":   21, "mock-friend-2": 90, "mock-friend-3": 17, "mock-friend-4": 62, "mock-friend-6": 14, "mock-friend-8": 38 },
+  "mock-friend-8":{ "mock-user-1":   60, "mock-friend-2": 6,  "mock-friend-3": 70, "mock-friend-4": 19, "mock-friend-6": 44, "mock-friend-7": 38 },
+};
+
+/**
+ * Per-user-pair nudge config: which event to suggest and what shared interest to surface.
+ * Key: activeUserId  →  friendId  →  { eventId, sharedInterest, friendIsFree }
+ */
+const PAIR_NUDGE_DATA: Record<string, Record<string, { eventId: string; sharedInterest: string; friendIsFree: boolean }>> = {
+  "mock-user-1": {
+    "mock-friend-8": { eventId: "evt_001", sharedInterest: "catch live jazz",              friendIsFree: true  },
+    "mock-friend-4": { eventId: "evt_006", sharedInterest: "try wheel-throwing pottery",   friendIsFree: false },
+    "mock-friend-7": { eventId: "evt_002", sharedInterest: "run a 5K trail race",          friendIsFree: true  },
+    "mock-friend-3": { eventId: "evt_003", sharedInterest: "watch a film outdoors",        friendIsFree: true  },
+  },
+  "mock-friend-2": {
+    "mock-friend-7": { eventId: "evt_002", sharedInterest: "run a 5K race",                friendIsFree: true  },
+    "mock-friend-6": { eventId: "evt_001", sharedInterest: "catch live jazz",              friendIsFree: true  },
+    "mock-friend-3": { eventId: "evt_003", sharedInterest: "watch a film outdoors",        friendIsFree: true  },
+  },
+  "mock-friend-3": {
+    "mock-friend-8": { eventId: "evt_001", sharedInterest: "catch live jazz",              friendIsFree: true  },
+    "mock-friend-6": { eventId: "evt_001", sharedInterest: "see live jazz",                friendIsFree: true  },
+    "mock-friend-7": { eventId: "evt_002", sharedInterest: "run a 5K trail",               friendIsFree: true  },
+  },
+  "mock-friend-4": {
+    "mock-friend-7": { eventId: "evt_002", sharedInterest: "get outside and run",          friendIsFree: true  },
+    "mock-user-1":   { eventId: "evt_001", sharedInterest: "see live jazz",                friendIsFree: true  },
+    "mock-friend-8": { eventId: "evt_006", sharedInterest: "try wheel-throwing pottery",   friendIsFree: false },
+  },
+  "mock-friend-6": {
+    "mock-friend-2": { eventId: "evt_001", sharedInterest: "catch live jazz",              friendIsFree: true  },
+    "mock-friend-8": { eventId: "evt_001", sharedInterest: "catch live jazz",              friendIsFree: true  },
+    "mock-friend-3": { eventId: "evt_003", sharedInterest: "watch a film outdoors",        friendIsFree: true  },
+  },
+  "mock-friend-7": {
+    "mock-friend-2": { eventId: "evt_006", sharedInterest: "try pottery together",         friendIsFree: false },
+    "mock-friend-4": { eventId: "evt_006", sharedInterest: "try wheel-throwing pottery",   friendIsFree: false },
+    "mock-user-1":   { eventId: "evt_001", sharedInterest: "see live jazz",                friendIsFree: true  },
+  },
+  "mock-friend-8": {
+    "mock-friend-3": { eventId: "evt_003", sharedInterest: "watch a film outdoors",        friendIsFree: true  },
+    "mock-friend-6": { eventId: "evt_001", sharedInterest: "watch a sunrise from a rooftop", friendIsFree: true },
+    "mock-friend-4": { eventId: "evt_006", sharedInterest: "try wheel-throwing pottery",   friendIsFree: false },
+  },
+};
+
+function eventDayLabel(event: Event): string {
+  const d = new Date(event.date);
+  const dayName = d.toLocaleDateString("en-US", { weekday: "long" });
+  const hour = d.getHours();
+  const time = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+  return `${dayName} ${time}`;
+}
+
+/** Returns up to 3 nudges for the given active user, sorted by longest gap first. */
+export function getNudgesForUser(activeUserId: string, events: Event[]): Nudge[] {
+  const lastMetMap = USER_LAST_MET_DAYS[activeUserId] ?? {};
+  const pairData = PAIR_NUDGE_DATA[activeUserId] ?? {};
+
+  return ALL_USERS
+    .filter((u) => u.id !== activeUserId)
+    .flatMap((friend) => {
+      const days = lastMetMap[friend.id] ?? 0;
+      if (days < NUDGE_THRESHOLD_DAYS) return [];
+      const pair = pairData[friend.id];
+      if (!pair) return [];
+      const event = events.find((e) => e.id === pair.eventId);
+      if (!event) return [];
+      return [{
+        friend,
+        daysSince: days,
+        event,
+        sharedInterest: pair.sharedInterest,
+        friendIsFree: pair.friendIsFree,
+        eventDayLabel: eventDayLabel(event),
+      }];
+    })
+    .sort((a, b) => b.daysSince - a.daysSince)
+    .slice(0, 3);
+}
+
+/** @deprecated use getNudgesForUser */
+export function getNudges(events: Event[]): Nudge[] {
+  return getNudgesForUser("mock-user-1", events);
+}
+
+// ─── All users (for switcher) ──────────────────────────────────────────────────
+
+/** Every profile that can be "active" — Alex + all 6 friends. */
+export const ALL_USERS: UserProfile[] = [
+  MOCK_USER,
+  ...MOCK_FRIENDS.map((f) => f.friend_profile!),
+];
+
+/** Every other user is a friend in this demo. */
+export function getFriendsForUser(activeUserId: string): UserProfile[] {
+  return ALL_USERS.filter((u) => u.id !== activeUserId);
+}
+
+/** Days since activeUser last met otherUser. */
+export function getLastMetForUser(activeUserId: string, otherUserId: string): number {
+  return USER_LAST_MET_DAYS[activeUserId]?.[otherUserId] ?? 0;
+}
+
 // ─── Calendar ─────────────────────────────────────────────────────────────────
 
-/** Fake Google Calendar events spread across the current week. */
-export function getMockCalendarEvents() {
+/** Fake Google Calendar events spread across the current week.
+ *  Alex gets the pre-added Meet App events; other users start with just personal events. */
+export function getMockCalendarEvents(userId = "mock-user-1") {
   const now = new Date();
   const monday = new Date(now);
   monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
@@ -452,26 +611,17 @@ export function getMockCalendarEvents() {
     return d.toISOString();
   }
 
-  return [
-    { id: "gcal-1", summary: "Standup", start: { dateTime: day(0, 9, 30) }, end: { dateTime: day(0, 9, 45) } },
-    { id: "gcal-2", summary: "1:1 with Manager", start: { dateTime: day(1, 14, 0) }, end: { dateTime: day(1, 15, 0) } },
-    {
-      id: "gcal-3",
-      summary: "📍 Rooftop Jazz & Cocktails",
-      description: "Created with Meet App",
-      start: { dateTime: day(2, 19, 0) },
-      end: { dateTime: day(2, 23, 0) },
-      source: { title: "Meet App" },
-    },
-    { id: "gcal-4", summary: "Gym", start: { dateTime: day(3, 7, 0) }, end: { dateTime: day(3, 8, 0) } },
-    { id: "gcal-5", summary: "Design review", start: { dateTime: day(3, 15, 0) }, end: { dateTime: day(3, 16, 0) } },
-    {
-      id: "gcal-6",
-      summary: "📍 Sunday Morning Trail Run",
-      description: "Created with Meet App",
-      start: { dateTime: day(6, 8, 0) },
-      end: { dateTime: day(6, 10, 0) },
-      source: { title: "Meet App" },
-    },
+  const base = [
+    { id: "gcal-1", summary: "Standup",         start: { dateTime: day(0, 9, 30) }, end: { dateTime: day(0, 9, 45) } },
+    { id: "gcal-2", summary: "1:1 with Manager",start: { dateTime: day(1, 14, 0) }, end: { dateTime: day(1, 15, 0) } },
+    { id: "gcal-4", summary: "Gym",             start: { dateTime: day(3, 7,  0) }, end: { dateTime: day(3, 8,  0) } },
+    { id: "gcal-5", summary: "Design review",   start: { dateTime: day(3, 15, 0) }, end: { dateTime: day(3, 16, 0) } },
   ];
+  if (userId === "mock-user-1") {
+    base.push(
+      { id: "gcal-3", summary: "📍 Rooftop Jazz & Cocktails", description: "Created with Meet App", start: { dateTime: day(2, 19, 0) }, end: { dateTime: day(2, 23, 0) }, source: { title: "Meet App" } } as any,
+      { id: "gcal-6", summary: "📍 Sunday Morning Trail Run",  description: "Created with Meet App", start: { dateTime: day(6, 8,  0) }, end: { dateTime: day(6, 10, 0) }, source: { title: "Meet App" } } as any,
+    );
+  }
+  return base;
 }

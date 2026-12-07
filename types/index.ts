@@ -71,3 +71,17 @@ export interface FriendAvailability {
   friend: UserProfile;
   is_free: boolean | null;
 }
+
+export interface AppNotification {
+  id: string;
+  fromUserId: string;
+  fromName: string;
+  fromAvatar: string | null;
+  eventId: string;
+  eventTitle: string;
+  eventDate: string;
+  eventLocation: string;
+  eventImage: string;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+}

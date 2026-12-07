@@ -1,33 +1,26 @@
 "use client";
 
-import { Event, UserProfile } from "@/types";
+import { Event } from "@/types";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { MapPin, Clock, ChevronRight } from "lucide-react";
+import { MapPin, Clock, ArrowRight } from "lucide-react";
 import { formatEventDate, formatPrice, sourceLabel, sourceColor, cn } from "@/lib/utils";
 
 interface EventCardProps {
   event: Event;
-  freeFriends: UserProfile[];
-  totalFriends: number;
+  freeFriendCount: number;
   onClick: () => void;
 }
 
-export function EventCard({ event, freeFriends, onClick }: EventCardProps) {
-  const hasFree = freeFriends.length > 0;
-
-  const friendLabel =
-    freeFriends.length === 1
-      ? `${freeFriends[0].full_name} is free`
-      : freeFriends.length === 2
-      ? `${freeFriends[0].full_name.split(" ")[0]} + ${freeFriends[1].full_name.split(" ")[0]} are free`
-      : `${freeFriends.length} friends are free`;
+export function EventCard({ event, freeFriendCount, onClick }: EventCardProps) {
+  const freeLabel =
+    freeFriendCount === 0
+      ? null
+      : freeFriendCount === 1
+      ? "1 friend is free"
+      : `${freeFriendCount} friends are free`;
 
   return (
-    <button
-      onClick={onClick}
-      className="w-full text-left rounded-2xl border border-[#2a2a2a] bg-[#1a1a1a] overflow-hidden active:scale-[0.99] transition-transform"
-    >
+    <div className="w-full rounded-2xl border border-[#2a2a2a] bg-[#1a1a1a] overflow-hidden">
       {/* Image */}
       <div className="relative h-44 w-full overflow-hidden">
         <img src={event.image_url} alt={event.title} className="h-full w-full object-cover" />
@@ -54,12 +47,9 @@ export function EventCard({ event, freeFriends, onClick }: EventCardProps) {
 
       {/* Content */}
       <div className="p-4 flex flex-col gap-2.5">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="font-bold text-neutral-100 leading-snug line-clamp-2 flex-1">
-            {event.title}
-          </h3>
-          <ChevronRight className="h-4 w-4 text-neutral-700 flex-shrink-0 mt-0.5" />
-        </div>
+        <h3 className="font-bold text-neutral-100 leading-snug line-clamp-2">
+          {event.title}
+        </h3>
 
         <div className="flex flex-col gap-1 text-xs text-neutral-500">
           <div className="flex items-center gap-1.5">
@@ -72,30 +62,20 @@ export function EventCard({ event, freeFriends, onClick }: EventCardProps) {
           </div>
         </div>
 
-        {/* Friend availability */}
-        {hasFree ? (
-          <div className="flex items-center gap-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2">
-            <div className="flex -space-x-2">
-              {freeFriends.map((f) => {
-                const initials = f.full_name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
-                return (
-                  <Avatar key={f.id} className="h-6 w-6 border-2 border-[#1a1a1a]">
-                    <AvatarImage src={f.avatar_url ?? undefined} />
-                    <AvatarFallback className="bg-emerald-900 text-[9px] font-bold text-emerald-300">
-                      {initials}
-                    </AvatarFallback>
-                  </Avatar>
-                );
-              })}
-            </div>
-            <span className="text-sm font-semibold text-emerald-400">{friendLabel}</span>
-          </div>
-        ) : (
-          <div className="rounded-xl bg-[#1f1f1f] px-3 py-2 text-sm text-neutral-600">
-            No friends free at this time
-          </div>
-        )}
+        {/* Single CTA */}
+        <button
+          onClick={onClick}
+          className={cn(
+            "mt-1 flex w-full items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold transition-colors active:scale-[0.99]",
+            freeFriendCount > 0
+              ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/15"
+              : "bg-[#242424] text-neutral-300 hover:bg-[#2a2a2a]"
+          )}
+        >
+          <span>{freeLabel ? `${freeLabel} · See who's free` : "See who's free"}</span>
+          <ArrowRight className="h-4 w-4 flex-shrink-0" />
+        </button>
       </div>
-    </button>
+    </div>
   );
 }

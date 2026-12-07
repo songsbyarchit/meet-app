@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { UserPlus, Check, X, Clock, ChevronDown, ChevronUp } from "lucide-react";
+import { UserPlus, Check, X, ChevronDown, ChevronUp } from "lucide-react";
 import { UserProfile } from "@/types";
-import { MOCK_LAST_MET_DAYS, MOCK_FRIEND_BUCKET_LISTS } from "@/lib/mock";
+import { USER_LAST_MET_DAYS, MOCK_FRIEND_BUCKET_LISTS } from "@/lib/mock";
+import { cn } from "@/lib/utils";
 
 interface FriendRow {
   id: string;
@@ -22,21 +23,42 @@ interface PendingRow {
 interface FriendListProps {
   friends: FriendRow[];
   pendingRequests: PendingRow[];
+  activeUserId?: string;
 }
 
-function lastMetLabel(days: number): string {
-  if (days === 0) return "Met today";
-  if (days === 1) return "Last met yesterday";
-  if (days < 7) return `Last met ${days}d ago`;
-  if (days < 30) return `Last met ${Math.floor(days / 7)}w ago`;
-  return `Last met ${Math.floor(days / 30)}mo ago`;
+// ── Days-since badge ──────────────────────────────────────────────────────────
+
+function daysBadgeStyle(days: number): string {
+  if (days >= 60) return "bg-red-500/15 text-red-400 border-red-500/20";
+  if (days >= 30) return "bg-amber-500/15 text-amber-400 border-amber-500/20";
+  if (days >= 14) return "bg-yellow-500/15 text-yellow-400 border-yellow-500/20";
+  return "bg-emerald-500/15 text-emerald-400 border-emerald-500/20";
 }
 
-function FriendCard({ id, friend_profile: f }: FriendRow) {
+function daysShortLabel(days: number): string {
+  if (days === 0) return "today";
+  if (days === 1) return "1 day";
+  if (days < 7) return `${days} days`;
+  if (days < 30) return `${Math.floor(days / 7)}w`;
+  if (days < 365) return `${Math.floor(days / 30)}mo`;
+  return `${Math.floor(days / 365)}y`;
+}
+
+function DaysBadge({ days }: { days: number }) {
+  return (
+    <div className={cn("flex flex-col items-center rounded-xl border px-2.5 py-1.5 text-center", daysBadgeStyle(days))}>
+      <span className="text-base font-bold leading-none">{daysShortLabel(days)}</span>
+      <span className="mt-0.5 text-[9px] font-medium uppercase tracking-wide opacity-70">ago</span>
+    </div>
+  );
+}
+
+// ── Friend card ───────────────────────────────────────────────────────────────
+
+function FriendCard({ id, friend_profile: f, activeUserId = "mock-user-1" }: FriendRow & { activeUserId?: string }) {
   const [expanded, setExpanded] = useState(false);
   const initials = f.full_name?.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
-  const days = MOCK_LAST_MET_DAYS[f.id];
-  const isLongAgo = days != null && days >= 14;
+  const days = USER_LAST_MET_DAYS[activeUserId]?.[f.id];
   const bucketData = MOCK_FRIEND_BUCKET_LISTS[f.id];
 
   return (
@@ -48,19 +70,16 @@ function FriendCard({ id, friend_profile: f }: FriendRow) {
             {initials}
           </AvatarFallback>
         </Avatar>
+
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-neutral-200 truncate">{f.full_name}</p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <Clock className="h-3 w-3 text-neutral-600 flex-shrink-0" />
-            <p className={`text-xs truncate ${isLongAgo ? "text-amber-500" : "text-neutral-500"}`}>
-              {days != null ? lastMetLabel(days) : f.city ?? f.email}
-            </p>
-          </div>
+          <p className="text-sm font-semibold text-neutral-200 truncate">{f.full_name}</p>
+          <p className="text-xs text-neutral-600 mt-0.5 truncate">
+            {f.google_calendar_connected ? "Calendar connected" : f.city ?? f.email}
+          </p>
         </div>
+
         <div className="flex items-center gap-2 flex-shrink-0">
-          {f.google_calendar_connected && (
-            <span className="text-xs text-emerald-500 font-medium">Cal ✓</span>
-          )}
+          {days != null && <DaysBadge days={days} />}
           {bucketData && (
             <button
               onClick={() => setExpanded((s) => !s)}
@@ -92,16 +111,17 @@ function FriendCard({ id, friend_profile: f }: FriendRow) {
   );
 }
 
-export function FriendList({ friends, pendingRequests }: FriendListProps) {
+// ── Main list ─────────────────────────────────────────────────────────────────
+
+export function FriendList({ friends, pendingRequests, activeUserId = "mock-user-1" }: FriendListProps) {
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [localPending, setLocalPending] = useState(pendingRequests);
 
-  // Sort by longest since last met (highest days first)
   const sortedFriends = [...friends].sort((a, b) => {
-    const daysA = MOCK_LAST_MET_DAYS[a.friend_profile.id] ?? 0;
-    const daysB = MOCK_LAST_MET_DAYS[b.friend_profile.id] ?? 0;
+    const daysA = USER_LAST_MET_DAYS[activeUserId]?.[a.friend_profile.id] ?? 0;
+    const daysB = USER_LAST_MET_DAYS[activeUserId]?.[b.friend_profile.id] ?? 0;
     return daysB - daysA;
   });
 
@@ -212,17 +232,17 @@ export function FriendList({ friends, pendingRequests }: FriendListProps) {
 
       {/* Friends list */}
       <div>
-        <h2 className="mb-1 text-sm font-semibold text-neutral-200">
-          Friends · {friends.length}
-        </h2>
-        <p className="mb-3 text-xs text-neutral-600">Sorted by longest since you last met · tap ↓ to see bucket list</p>
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold text-neutral-200">Friends · {friends.length}</h2>
+          <p className="text-xs text-neutral-600">Badge = days since you last met</p>
+        </div>
 
         {friends.length === 0 ? (
           <p className="py-8 text-center text-sm text-neutral-600">No friends yet. Add someone above!</p>
         ) : (
           <div className="flex flex-col gap-2">
             {sortedFriends.map((f) => (
-              <FriendCard key={f.id} {...f} />
+              <FriendCard key={f.id} {...f} activeUserId={activeUserId} />
             ))}
           </div>
         )}
